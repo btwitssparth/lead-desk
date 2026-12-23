@@ -8,3 +8,9 @@ Fix leads today counter
 How found: the README says Lambda runs several copies and shuts idle ones down, and the counter was a variable in memory.
 Cause: each copy counted only its own leads, and a new copy started at zero. The day also changed at UTC midnight, or 5:30 AM IST.
 Fix: count from the database, starting at midnight IST.
+
+Bug 3:
+Load leads list in one query
+How found: read the list route and saw database queries inside a loop.
+Cause: two extra queries per lead. With 400 leads that's about 800 round trips at 10 ms each, or roughly 8 seconds.
+Fix: one query with joins. I tested the query count instead of timing, because timing tests can be flaky.
