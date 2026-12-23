@@ -21,3 +21,9 @@ How found: the README says mobile users often tap Send twice, and submission_id 
 Cause: every request sent an email and inserted a row.
 Fix: a unique index, and save before emailing. Checking first and then inserting wouldn't be safe, because two requests could both pass the check.
 Trade-off: if the email fails, the lead is still saved, but a retry won't resend the email. A retry queue would solve that, but it's beyond this fix.
+
+Bug 5:
+Backfill note content.
+How found: the app reads content, so I checked the migration that fills it.
+Cause: a new column starts as NULL in every row, so 003's condition matched nothing.
+Fix: a new migration that copies body where content is empty. No text was lost, because body was kept, and newer notes aren't overwritten.
