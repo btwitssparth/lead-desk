@@ -10,7 +10,7 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
   app.use(express.json());
 
   // Counter for the dashboard. Reset when the day changes.
-  
+
 
   function currentUser(req) {
     const id = Number(req.get('x-user-id'));
@@ -23,6 +23,12 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     if (!user) return res.status(401).json({ error: 'Not signed in' });
     req.user = user;
     next();
+  }
+
+  // Returns the lead only if this user is allowed to see it.
+  function findLead(user, id) {
+    const scope = leadScope(user);
+    return db.prepare(`SELECT * FROM leads WHERE id = ? AND ${scope.where}`).get(Number(id), ...scope.params);
   }
 
   app.get('/api/health', (req, res) => res.json({ ok: true }));
@@ -40,52 +46,52 @@ export function createApp({ db, mailer = createMailer(db), clock = () => new Dat
     const leadTeam = TEAMS.includes(team) ? team : 'sales';
 
     // Save first: the unique index lets only one request with this submission_id insert.
-const result = db
-  .prepare(
-    `INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)
+    const result = db
+      .prepare(
+        `INSERT INTO leads (name, email, phone, message, team, submission_id) VALUES (?, ?, ?, ?, ?, ?)
      ON CONFLICT (submission_id) DO NOTHING`,
-  )
-  .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id || null);
+      )
+      .run(name.trim(), email.trim(), phone ?? null, message.trim(), leadTeam, submission_id || null);
 
-if (result.changes === 0) {
-  const existing = db.prepare('SELECT id FROM leads WHERE submission_id = ?').get(submission_id);
-  return res.status(200).json({ id: existing.id });
-}
+    if (result.changes === 0) {
+      const existing = db.prepare('SELECT id FROM leads WHERE submission_id = ?').get(submission_id);
+      return res.status(200).json({ id: existing.id });
+    }
 
-await mailer.send({
-  to: email,
-  subject: 'Thanks for your enquiry',
-  body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
-});
+    await mailer.send({
+      to: email,
+      subject: 'Thanks for your enquiry',
+      body: `Hi ${name.trim()}, thanks for getting in touch. Our ${leadTeam} team will reply shortly.`,
+    });
 
     res.status(201).json({ id: Number(result.lastInsertRowid) });
   });
 
-app.get('/api/stats', (req, res) => {
-  const today = new Date(clock().getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
-  const start = new Date(`${today}T00:00:00+05:30`).toISOString();
-  const { count } = db.prepare('SELECT COUNT(*) AS count FROM leads WHERE created_at >= ?').get(start);
-  res.json({ leadsToday: count });
-});
+  app.get('/api/stats', (req, res) => {
+    const today = new Date(clock().getTime() + 5.5 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    const start = new Date(`${today}T00:00:00+05:30`).toISOString();
+    const { count } = db.prepare('SELECT COUNT(*) AS count FROM leads WHERE created_at >= ?').get(start);
+    res.json({ leadsToday: count });
+  });
 
   app.get('/api/leads', requireUser, (req, res) => {
     const scope = leadScope(req.user);
     const rows = db
-  .prepare(
-    `SELECT leads.*, users.name AS owner_name, COALESCE(n.total, 0) AS notes_count
+      .prepare(
+        `SELECT leads.*, users.name AS owner_name, COALESCE(n.total, 0) AS notes_count
      FROM leads
      LEFT JOIN users ON users.id = leads.owner_id
      LEFT JOIN (SELECT lead_id, COUNT(*) AS total FROM notes GROUP BY lead_id) n ON n.lead_id = leads.id
      WHERE ${scope.where}
      ORDER BY leads.created_at DESC`,
-  )
-  .all(...scope.params);
+      )
+      .all(...scope.params);
 
-res.json(rows);
+    res.json(rows);
   });
 
   app.get('/api/leads/:id', requireUser, (req, res) => {
-    const lead = db.prepare('SELECT * FROM leads WHERE id = ?').get(Number(req.params.id));
+    const lead = findLead(req.user, req.params.id);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const notes = db
@@ -102,7 +108,7 @@ res.json(rows);
   app.post('/api/leads/:id/notes', requireUser, (req, res) => {
     const text = req.body?.text?.trim();
     if (!text) return res.status(400).json({ error: 'Note text is required' });
-    const lead = db.prepare('SELECT id FROM leads WHERE id = ?').get(Number(req.params.id));
+    const lead = findLead(req.user, req.params.id);
     if (!lead) return res.status(404).json({ error: 'Lead not found' });
 
     const result = db

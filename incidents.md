@@ -27,3 +27,9 @@ Backfill note content.
 How found: the app reads content, so I checked the migration that fills it.
 Cause: a new column starts as NULL in every row, so 003's condition matched nothing.
 Fix: a new migration that copies body where content is empty. No text was lost, because body was kept, and newer notes aren't overwritten.
+
+Bug 6:
+Restrict leads by team.
+How found: compared the code in access.js with the rules in its own comment, then checked the other lead routes.
+Cause: managers got every lead, and the view and add-note routes checked no permissions at all.
+Fix: limit managers to their team and use the same rule on all three routes. A blocked lead returns 404, so it doesn't reveal that the lead exists.
