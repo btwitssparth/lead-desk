@@ -14,3 +14,10 @@ Load leads list in one query
 How found: read the list route and saw database queries inside a loop.
 Cause: two extra queries per lead. With 400 leads that's about 800 round trips at 10 ms each, or roughly 8 seconds.
 Fix: one query with joins. I tested the query count instead of timing, because timing tests can be flaky.
+
+Bug 4:
+Prevent duplicate enquiries
+How found: the README says mobile users often tap Send twice, and submission_id was saved but never checked.
+Cause: every request sent an email and inserted a row.
+Fix: a unique index, and save before emailing. Checking first and then inserting wouldn't be safe, because two requests could both pass the check.
+Trade-off: if the email fails, the lead is still saved, but a retry won't resend the email. A retry queue would solve that, but it's beyond this fix.
